@@ -715,36 +715,6 @@ const StockfishEngine = {
     StockfishEngine.loading = true;
     StockfishEngine.setStatus('Mengunduh engine Stockfish...', false);
     StockfishEngine.initPromise = new Promise((resolve, reject) => {
-      const candidates = [
-        {
-          script: 'https://cdn.jsdelivr.net/npm/stockfish@16.0.0/stockfish.js',
-          base: 'https://cdn.jsdelivr.net/npm/stockfish@16.0.0/'
-        },
-        {
-          script: 'https://unpkg.com/stockfish@16.0.0/stockfish.js',
-          base: 'https://unpkg.com/stockfish@16.0.0/'
-        },
-        {
-          script: 'https://cdn.jsdelivr.net/npm/stockfish@16.0.0/src/stockfish.js',
-          base: 'https://cdn.jsdelivr.net/npm/stockfish@16.0.0/src/'
-        }
-      ];
-      const workerSource = `
-        const candidates = ${JSON.stringify(candidates)};
-        let loaded = false;
-        for (const candidate of candidates) {
-          try {
-            self.Module = self.Module || {};
-            self.Module.locateFile = (file) => candidate.base + file;
-            importScripts(candidate.script);
-            loaded = true;
-            break;
-          } catch (error) {}
-        }
-        if (!loaded) self.postMessage('AXAC_ENGINE_LOAD_ERROR');
-      `;
-
-      const blobUrl = URL.createObjectURL(new Blob([workerSource], { type: 'application/javascript' }));
       let settled = false;
       const timeout = setTimeout(() => {
         if (settled) return;
@@ -753,12 +723,11 @@ const StockfishEngine = {
         StockfishEngine.worker?.terminate();
         StockfishEngine.worker = null;
         StockfishEngine.initPromise = null;
-        URL.revokeObjectURL(blobUrl);
         reject(new Error('Stockfish tidak merespons. Periksa koneksi internet lalu muat ulang halaman.'));
       }, 30000);
 
       try {
-        const worker = new Worker(blobUrl);
+        const worker = new Worker('stockfish-nnue-16-single.js');
         StockfishEngine.worker = worker;
         worker.onmessage = (event) => {
           const raw = event.data;
@@ -774,14 +743,14 @@ const StockfishEngine = {
                 StockfishEngine.worker?.terminate();
                 StockfishEngine.worker = null;
                 StockfishEngine.initPromise = null;
-                URL.revokeObjectURL(blobUrl);
                 reject(new Error('File Stockfish gagal dimuat dari CDN.'));
               }
               return;
             }
             if (msg.includes('uciok')) {
               worker.postMessage('setoption name Threads value 1');
-              worker.postMessage('setoption name Hash value 64');
+              worker.postMessage('setoption name Hash value 16');
+              worker.postMessage('setoption name Use NNUE value false');
               worker.postMessage('isready');
             } else if (msg === 'readyok') {
               if (!settled) {
@@ -790,7 +759,6 @@ const StockfishEngine = {
                 StockfishEngine.ready = true;
                 StockfishEngine.loading = false;
                 StockfishEngine.setStatus('Stockfish siap · WASM aktif', false);
-                URL.revokeObjectURL(blobUrl);
                 resolve(true);
               }
             } else if (msg.startsWith('bestmove ')) {
@@ -809,7 +777,6 @@ const StockfishEngine = {
             clearTimeout(timeout);
             StockfishEngine.loading = false;
             StockfishEngine.initPromise = null;
-            URL.revokeObjectURL(blobUrl);
             reject(new Error('Worker Stockfish gagal dijalankan. Browser mungkin memblokir engine.'));
           }
         };
@@ -818,7 +785,6 @@ const StockfishEngine = {
         clearTimeout(timeout);
         StockfishEngine.loading = false;
         StockfishEngine.initPromise = null;
-        URL.revokeObjectURL(blobUrl);
         reject(error);
       }
     });
